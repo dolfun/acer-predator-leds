@@ -2,8 +2,9 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from predator_leds import base_logo, cover_logo, infinity_mirror, keyboard
 from predator_leds.base_logo import BaseLogo
@@ -22,7 +23,9 @@ LEDS = {
 }
 
 logger = logging.getLogger("uvicorn.error")
-lock = threading.Lock()
+lock = threading.RLock()
+
+Seconds = Annotated[int, Field(ge=0, examples=[30], description="0 to never turn off")]
 
 
 class State(BaseModel):
@@ -32,6 +35,7 @@ class State(BaseModel):
   infinity_mirror: InfinityMirror | None = None
   cover_logo: CoverLogo | None = None
   keyboard: Keyboard | None = None
+  keyboard_timeout: Seconds = 0
 
 
 current = State()
@@ -41,6 +45,12 @@ def update(led: str, settings: BaseModel) -> None:
   with lock:
     LEDS[led].apply(settings)
     setattr(current, led, settings)
+    save()
+
+
+def set_keyboard_timeout(seconds: Seconds) -> None:
+  with lock:
+    current.keyboard_timeout = seconds
     save()
 
 
@@ -62,6 +72,7 @@ def restore() -> None:
     return
 
   with lock:
+    current.keyboard_timeout = saved.keyboard_timeout
     for led, module in LEDS.items():
       settings = getattr(saved, led)
       if settings is None:

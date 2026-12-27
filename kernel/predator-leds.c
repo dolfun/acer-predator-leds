@@ -1,12 +1,15 @@
 #include <linux/acpi.h>
 #include <linux/cleanup.h>
 #include <linux/fs.h>
+#include <linux/input.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/poll.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/unaligned.h>
+#include <linux/wait.h>
 #include <linux/wmi.h>
 
 #undef pr_fmt
@@ -17,6 +20,8 @@
 #define SPEED_MIN 1
 #define SPEED_MAX 5
 #define INFINITY_MIRROR_ZONE_COUNT 7
+#define KEYBOARD_VENDOR_ID 0x05af
+#define KEYBOARD_PRODUCT_ID 0x666a
 
 enum acer_gaming_method {
   ACER_SET_GAMING_LED = 2,
@@ -295,6 +300,128 @@ static struct miscdevice infinity_mirror_dev = {
   .mode = 0222,
 };
 
+/* --------------------------- Keyboard activity ---------------------------- */
+static atomic_long_t activity_count = ATOMIC_LONG_INIT(0);
+static unsigned long activity_time;
+static DECLARE_WAIT_QUEUE_HEAD(activity_wait);
+
+static void
+activity_event(struct input_handle* handle, unsigned int type, unsigned int code, int value) {
+  if (type != EV_KEY || !value) {
+    return;
+  }
+
+  // Report at most once per second, so the exact typing rhythm stays private
+  if (time_before(jiffies, READ_ONCE(activity_time) + HZ)) {
+    return;
+  }
+
+  WRITE_ONCE(activity_time, jiffies);
+  atomic_long_inc(&activity_count);
+  wake_up_interruptible(&activity_wait);
+}
+
+static int activity_connect(
+  struct input_handler* handler,
+  struct input_dev* dev,
+  const struct input_device_id* id
+) {
+  struct input_handle* handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+  if (!handle) {
+    return -ENOMEM;
+  }
+
+  handle->dev = dev;
+  handle->handler = handler;
+  handle->name = KBUILD_MODNAME;
+
+  int ret = input_register_handle(handle);
+  if (ret) {
+    goto free_handle;
+  }
+
+  ret = input_open_device(handle);
+  if (ret) {
+    goto unregister_handle;
+  }
+
+  return 0;
+
+unregister_handle:
+  input_unregister_handle(handle);
+free_handle:
+  kfree(handle);
+  return ret;
+}
+
+static void activity_disconnect(struct input_handle* handle) {
+  input_close_device(handle);
+  input_unregister_handle(handle);
+  kfree(handle);
+}
+
+static const struct input_device_id activity_ids[] = {
+  {
+    .flags =
+      INPUT_DEVICE_ID_MATCH_VENDOR | INPUT_DEVICE_ID_MATCH_PRODUCT | INPUT_DEVICE_ID_MATCH_EVBIT,
+    .vendor = KEYBOARD_VENDOR_ID,
+    .product = KEYBOARD_PRODUCT_ID,
+    .evbit = {BIT_MASK(EV_KEY)},
+  },
+  {},
+};
+
+static struct input_handler activity_handler = {
+  .event = activity_event,
+  .connect = activity_connect,
+  .disconnect = activity_disconnect,
+  .name = KBUILD_MODNAME,
+  .id_table = activity_ids,
+};
+
+// private_data holds the count that this reader has already seen
+static bool activity_pending(struct file* file) {
+  return atomic_long_read(&activity_count) != (long)file->private_data;
+}
+
+static int activity_open(struct inode* inode, struct file* file) {
+  file->private_data = (void*)atomic_long_read(&activity_count);
+  return 0;
+}
+
+static __poll_t activity_poll(struct file* file, poll_table* wait) {
+  poll_wait(file, &activity_wait, wait);
+  return activity_pending(file) ? EPOLLIN | EPOLLRDNORM : 0;
+}
+
+static ssize_t activity_read(struct file* file, char __user* buf, size_t len, loff_t* ppos) {
+  if (!len) {
+    return 0;
+  }
+
+  int ret = wait_event_interruptible(activity_wait, activity_pending(file));
+  if (ret) {
+    return ret;
+  }
+
+  file->private_data = (void*)atomic_long_read(&activity_count);
+  return put_user(0, buf) ? -EFAULT : 1;
+}
+
+static const struct file_operations activity_fops = {
+  .owner = THIS_MODULE,
+  .open = activity_open,
+  .poll = activity_poll,
+  .read = activity_read,
+};
+
+static struct miscdevice activity_dev = {
+  .minor = MISC_DYNAMIC_MINOR,
+  .name = "predator-keyboard-activity",
+  .fops = &activity_fops,
+  .mode = 0444,
+};
+
 /* --------------------------------- Module --------------------------------- */
 
 static int __init predator_leds_init(void) {
@@ -309,13 +436,34 @@ static int __init predator_leds_init(void) {
 
   ret = misc_register(&infinity_mirror_dev);
   if (ret) {
-    misc_deregister(&base_logo_dev);
+    goto remove_base_logo;
   }
 
+  ret = misc_register(&activity_dev);
+  if (ret) {
+    goto remove_infinity_mirror;
+  }
+
+  activity_time = jiffies - HZ;
+  ret = input_register_handler(&activity_handler);
+  if (ret) {
+    goto remove_activity;
+  }
+
+  return 0;
+
+remove_activity:
+  misc_deregister(&activity_dev);
+remove_infinity_mirror:
+  misc_deregister(&infinity_mirror_dev);
+remove_base_logo:
+  misc_deregister(&base_logo_dev);
   return ret;
 }
 
 static void __exit predator_leds_exit(void) {
+  input_unregister_handler(&activity_handler);
+  misc_deregister(&activity_dev);
   misc_deregister(&infinity_mirror_dev);
   misc_deregister(&base_logo_dev);
 }

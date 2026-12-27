@@ -1,10 +1,12 @@
-from collections.abc import AsyncIterator
+import threading
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
-from predator_leds import state
+from predator_leds import idle, state
 from predator_leds.base_logo import BaseLogo
 from predator_leds.cover_logo import CoverLogo
 from predator_leds.infinity_mirror import InfinityMirror
@@ -12,8 +14,9 @@ from predator_leds.keyboard import Keyboard
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
   state.restore()
+  threading.Thread(target=idle.watch, daemon=True).start()
   yield
 
 
@@ -50,5 +53,18 @@ def set_cover_logo(settings: CoverLogo) -> CoverLogo:
 
 @app.put("/leds/keyboard")
 def set_keyboard(settings: Keyboard) -> Keyboard:
-  state.update("keyboard", settings)
+  with state.lock:
+    state.update("keyboard", settings)
+    idle.touch()
   return settings
+
+
+class KeyboardTimeout(BaseModel):
+  seconds: state.Seconds
+
+
+@app.put("/leds/keyboard/timeout")
+def set_keyboard_timeout(timeout: KeyboardTimeout) -> KeyboardTimeout:
+  state.set_keyboard_timeout(timeout.seconds)
+  idle.turn_on()
+  return timeout
