@@ -1,17 +1,10 @@
-import os
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from predator_leds.common import Brightness, Color, Effect, Speed, rgb, write_device
 
 DEVICE = "/dev/predator-base-logo"
-
-Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$", examples=["#ff0000"])]
-Brightness = Annotated[int, Field(ge=0, le=100, examples=[100])]
-Speed = Annotated[int, Field(ge=1, le=5, examples=[3], description="5 is the fastest")]
-
-
-class Effect(BaseModel):
-  model_config = ConfigDict(extra="forbid")
 
 
 class Static(Effect):
@@ -20,7 +13,7 @@ class Static(Effect):
   brightness: Brightness
 
   def payload(self) -> bytes:
-    return bytes([0x01, *bytes.fromhex(self.color[1:]), self.brightness, 1])
+    return bytes([0x01, *rgb(self.color), self.brightness, 1])
 
 
 class Breathing(Effect):
@@ -30,7 +23,7 @@ class Breathing(Effect):
   speed: Speed
 
   def payload(self) -> bytes:
-    return bytes([0x03, *bytes.fromhex(self.color[1:]), self.brightness, self.speed])
+    return bytes([0x03, *rgb(self.color), self.brightness, self.speed])
 
 
 class Neon(Effect):
@@ -46,8 +39,4 @@ BaseLogo = Annotated[Static | Breathing | Neon, Field(discriminator="effect")]
 
 
 def apply(state: BaseLogo) -> None:
-  fd = os.open(DEVICE, os.O_WRONLY)
-  try:
-    os.write(fd, state.payload())
-  finally:
-    os.close(fd)
+  write_device(DEVICE, state.payload())
