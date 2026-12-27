@@ -28,6 +28,12 @@ sudo udevadm trigger --action=add --subsystem-match=hidraw
 cd server
 uv sync
 uv run uvicorn predator_leds.main:app --port 5337
+
+# Or a systemd service, starts at boot (run from the repo root)
+# Clone the repo in home or change path in the service file
+UV_PROJECT_ENVIRONMENT=venv uv sync --project server
+systemctl --user enable --now "$PWD/systemd/predator-leds.service"
+sudo loginctl enable-linger "$USER"
 ```
 
 ## API

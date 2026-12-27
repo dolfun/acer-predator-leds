@@ -1,0 +1,10 @@
+[Unit]
+Description=Acer Predator LEDs server
+
+[Service]
+WorkingDirectory=%h/acer-predator-leds/server
+ExecStart=%h/acer-predator-leds/server/venv/bin/uvicorn predator_leds.main:app --port 5337
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
