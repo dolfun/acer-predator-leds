@@ -19,7 +19,7 @@ Requires `dkms`, kernel headers (6.12+) and `uv`.
 sudo dkms install ./kernel
 sudo modprobe predator-leds
 
-# USB LEDs udev
+# Access to the USB LEDs
 sudo cp udev/70-predator-leds.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 sudo udevadm trigger --action=add --subsystem-match=hidraw
@@ -27,20 +27,12 @@ sudo udevadm trigger --action=add --subsystem-match=hidraw
 # Server
 cd server
 uv sync
-uv run uvicorn predator_leds.main:app
-```
-
-For development, `bear` generates `compile_commands.json` for clangd:
-
-```sh
-cd kernel
-make clean
-bear -- make
+uv run uvicorn predator_leds.main:app --port 5337
 ```
 
 ## API
 
-Interactive docs are at: <http://localhost:8000/docs>
+Interactive docs are at: <http://localhost:5337/docs>
 
 ## Protocols
 
@@ -179,3 +171,71 @@ USB ID `0d62:ba51`, interface 0. It has 3 zones. Left and right are as seen from
 | Snake | `05` | any | `02` | `00` | `01` right, `02` down |
 | Snake, rainbow | `05` | `00 00 00` | `03` | `08` | `01` right, `02` down |
 | Neon | `08` | `00 00 00` | `02` | `08` | `03` |
+
+#### Keyboard
+
+USB ID `05af:666a`, interface 3. WASD (MagKey) is a separate zone in the same device.
+
+| Placeholder | Meaning | Values |
+| --- | --- | --- |
+| `EF` | Effect | listed below |
+| `R G B` | Color | `00` to `ff` each |
+| `BR` | Brightness | `00` to `32` (0 to 100%) |
+| `SP` | Speed | `01` (fastest) to `09` (slowest) |
+
+Every sequence starts with these 3 packets, shown as `START` below:
+
+```text
+88 00 00 00 00 00 00 CS
+b1 00 00 00 00 00 00 CS
+08 02 00 00 00 00 00 CS
+```
+
+**Effects** on the whole keyboard first make WASD follow the other keys, then set the effect:
+
+```text
+START
+08 02 40 0a 32 00 00 CS
+14 00 01 00 00 00 00 CS
+START
+08 02 EF SP BR XX DR CS
+14 00 00 R  G  B  00 CS
+```
+
+| Effect | `EF` | `R G B` |
+| --- | --- | --- |
+| Static | `01` | any, `SP` is always `0a` |
+| Breathing | `02` | any |
+| Wave | `03` | `00 00 00` |
+| Snake | `05` | any |
+| Ripple | `06` | any |
+| Neon | `08` | `00 00 00` |
+| Rain drop | `0a` | any |
+| Lightning | `12` | any |
+| Fireball | `27` | any |
+| Snow | `28` | any |
+| Heartbeat | `29` | any |
+| Dazzling | `2a` | `ff ff ff` |
+| Matrix | `2b` | any |
+
+- `XX` is `00`. For effects that take a color, `e0` with the color `00 00 00` makes them change colors on their own.
+- `DR` is the direction, only used by wave: `01` right, `02` left, `03` up, `04` down, `05` clockwise, `06` counter-clockwise. The others send `00`.
+
+**Per-key** colors are sent as 64-byte packets, without a checksum, through the interrupt endpoint (a plain write to the hidraw device).
+Each one holds 16 LEDs of 4 bytes: `00 R G B`.
+
+```text
+START
+12 00 00 08 00 00 00 CS
+(8 color packets for all keys except WASD)
+08 02 33 05 BR 08 01 CS
+START
+08 02 4f 0a BR 00 00 CS
+14 00 01 00 00 00 00 CS
+13 00 00 08 00 00 00 CS
+(1 color packet for WASD)
+08 02 4f 05 BR 08 01 CS
+```
+
+- The position of each key is in [`keys.csv`](server/predator_leds/keys.csv): `payload_index` is the packet, `byte_index` the offset in it.
+- WASD have 3 LEDs each, in the order W, A, S, D.

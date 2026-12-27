@@ -3,19 +3,16 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from predator_leds.common import Brightness, Color, Effect, Speed, rgb
-from predator_leds.hid import send_packets
+from predator_leds.hid import device_speed, send_packets
 
 DEVICE = "/dev/predator-cover-logo"
+PACKET_DELAY = 0.06
 ZONE_COUNT = 3
 
 WAVE_DIRECTIONS = {"up-left": 0x01, "up-right": 0x02, "right": 0x03, "down": 0x04}
 SNAKE_DIRECTIONS = {"right": 0x01, "down": 0x02}
 
 Rainbow = Literal["rainbow"]
-
-
-def device_speed(speed: Speed) -> int:
-  return 11 - 2 * speed  # 1-5 becomes 9, 7, 5, 3, 1, where 1 is the fastest
 
 
 def color_or_rainbow(
@@ -106,4 +103,4 @@ CoverLogo = Annotated[Static | Breathing | Wave | Snake | Neon, Field(discrimina
 
 
 def apply(state: CoverLogo) -> None:
-  send_packets(DEVICE, state.packets())
+  send_packets(DEVICE, state.packets(), PACKET_DELAY)

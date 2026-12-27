@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from predator_leds import base_logo, cover_logo, infinity_mirror
+from predator_leds import base_logo, cover_logo, infinity_mirror, keyboard
 
 app = FastAPI(title="Predator LEDs")
 
@@ -26,4 +26,10 @@ def set_infinity_mirror(state: infinity_mirror.InfinityMirror) -> infinity_mirro
 @app.put("/leds/cover-logo")
 def set_cover_logo(state: cover_logo.CoverLogo) -> cover_logo.CoverLogo:
   cover_logo.apply(state)
+  return state
+
+
+@app.put("/leds/keyboard")
+def set_keyboard(state: keyboard.Keyboard) -> keyboard.Keyboard:
+  keyboard.apply(state)
   return state
