@@ -1,9 +1,23 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from predator_leds import base_logo, cover_logo, infinity_mirror, keyboard
+from predator_leds import state
+from predator_leds.base_logo import BaseLogo
+from predator_leds.cover_logo import CoverLogo
+from predator_leds.infinity_mirror import InfinityMirror
+from predator_leds.keyboard import Keyboard
 
-app = FastAPI(title="Predator LEDs")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+  state.restore()
+  yield
+
+
+app = FastAPI(title="Predator LEDs", lifespan=lifespan)
 
 
 @app.exception_handler(OSError)
@@ -11,25 +25,30 @@ def device_error(request: Request, error: OSError) -> JSONResponse:
   return JSONResponse({"detail": f"Could not reach the LED: {error}"}, status_code=503)
 
 
+@app.get("/leds")
+def get_leds() -> state.State:
+  return state.current
+
+
 @app.put("/leds/base-logo")
-def set_base_logo(state: base_logo.BaseLogo) -> base_logo.BaseLogo:
-  base_logo.apply(state)
-  return state
+def set_base_logo(settings: BaseLogo) -> BaseLogo:
+  state.update("base_logo", settings)
+  return settings
 
 
 @app.put("/leds/infinity-mirror")
-def set_infinity_mirror(state: infinity_mirror.InfinityMirror) -> infinity_mirror.InfinityMirror:
-  infinity_mirror.apply(state)
-  return state
+def set_infinity_mirror(settings: InfinityMirror) -> InfinityMirror:
+  state.update("infinity_mirror", settings)
+  return settings
 
 
 @app.put("/leds/cover-logo")
-def set_cover_logo(state: cover_logo.CoverLogo) -> cover_logo.CoverLogo:
-  cover_logo.apply(state)
-  return state
+def set_cover_logo(settings: CoverLogo) -> CoverLogo:
+  state.update("cover_logo", settings)
+  return settings
 
 
 @app.put("/leds/keyboard")
-def set_keyboard(state: keyboard.Keyboard) -> keyboard.Keyboard:
-  keyboard.apply(state)
-  return state
+def set_keyboard(settings: Keyboard) -> Keyboard:
+  state.update("keyboard", settings)
+  return settings
