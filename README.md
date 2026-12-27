@@ -19,6 +19,11 @@ Requires `dkms`, kernel headers (6.12+) and `uv`.
 sudo dkms install ./kernel
 sudo modprobe predator-leds
 
+# USB LEDs udev
+sudo cp udev/70-predator-leds.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --action=add --subsystem-match=hidraw
+
 # Server
 cd server
 uv sync
@@ -126,3 +131,51 @@ EF BR SP DR, then R G B for each zone from left to right
 
 - Static: `EF`, `SP` and `DR` are `00`
 - Dynamic: all colors are `00 00 00`
+
+### USB
+
+These LEDs take 8-byte packets, sent as HID feature reports (report ID 0) about 60 ms apart.
+The last byte of each packet, `CS`, is a checksum: `ff` minus the sum of the first 7 bytes, keeping only the lowest byte.
+
+#### Cover logo
+
+USB ID `0d62:ba51`, interface 0. It has 3 zones. Left and right are as seen from behind the laptop.
+
+| Placeholder | Meaning | Values |
+| --- | --- | --- |
+| `EF` | Effect | listed below |
+| `R G B` | Color | `00` to `ff` each |
+| `BR` | Brightness | `00` to `64` (0 to 100%) |
+| `SP` | Speed | `09` (slowest) to `01` (fastest), odd values only |
+
+**Static** with a color per zone takes 4 packets, in this order:
+
+```text
+08 01 01 05 BR 01 00 CS
+14 01 ZZ R  G  B  03 CS    (once per zone)
+```
+
+`ZZ` selects the zone. From left to right: `01`, `02`, `03`.
+
+**Static rainbow** takes 2 packets:
+
+```text
+14 01 00 00 00 00 03 CS
+08 00 01 09 BR 08 01 CS
+```
+
+**Dynamic** effects run on the whole logo and take 2 packets:
+
+```text
+14 EF 00 R  G  B  XX CS
+08 00 EF SP BR YY DR CS
+```
+
+| Effect | `EF` | `R G B` | `XX` | `YY` | `DR` |
+| --- | --- | --- | --- | --- | --- |
+| Breathing | `02` | any | `02` | `00` | `04` |
+| Breathing, rainbow | `02` | `00 00 00` | `03` | `08` | `04` |
+| Wave | `03` | `00 00 00` | `02` | `08` | `01` up-left, `02` up-right, `03` right, `04` down |
+| Snake | `05` | any | `02` | `00` | `01` right, `02` down |
+| Snake, rainbow | `05` | `00 00 00` | `03` | `08` | `01` right, `02` down |
+| Neon | `08` | `00 00 00` | `02` | `08` | `03` |

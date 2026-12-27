@@ -1,0 +1,2 @@
+SUBSYSTEM=="hidraw", IMPORT{builtin}="usb_id"
+SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="0d62", ENV{ID_MODEL_ID}=="ba51", ENV{ID_USB_INTERFACE_NUM}=="00", MODE="0222", SYMLINK+="predator-cover-logo"
