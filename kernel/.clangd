@@ -1,0 +1,10 @@
+# The kernel is built with GCC. Drop the flags that clang does not understand.
+CompileFlags:
+  Remove:
+    - -mpreferred-stack-boundary=*
+    - -mindirect-branch*
+    - -mfunction-return=*
+    - -mrecord-mcount
+    - -fno-allow-store-data-races
+    - -fconserve-stack
+    - -fsanitize=bounds-strict

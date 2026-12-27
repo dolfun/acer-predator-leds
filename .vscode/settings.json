@@ -1,0 +1,23 @@
+{
+    "[c]": {
+        "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+        "editor.formatOnSave": true
+    },
+    "[python]": {
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+        }
+    },
+    "python.analysis.typeCheckingMode": "standard",
+    "python.defaultInterpreterPath": "${workspaceFolder}/server/venv/bin/python",
+    "files.exclude": {
+        "**/*.cmd": true,
+        "**/*.o": true,
+        "**/*.mod": true,
+        "**/*.mod.c": true,
+        "**/modules.order": true,
+        "**/Module.symvers": true
+    }
+}
