@@ -12,18 +12,25 @@ Control the RGB LEDs of the Acer Predator Helios 16 laptop (PH16-72) on Linux.
 
 ## Setup
 
-Requires `make`, `gcc`, kernel headers (6.12+) and `uv`.
+Requires `dkms`, kernel headers (6.12+) and `uv`.
 
 ```sh
 # Kernel module
-cd kernel
-make
-sudo insmod predator-leds.ko
+sudo dkms install ./kernel
+sudo modprobe predator-leds
 
 # Server
-cd ../server
+cd server
 uv sync
 uv run uvicorn predator_leds.main:app
+```
+
+For development, `bear` generates `compile_commands.json` for clangd:
+
+```sh
+cd kernel
+make clean
+bear -- make
 ```
 
 ## API
