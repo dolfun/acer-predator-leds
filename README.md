@@ -40,6 +40,10 @@ sudo loginctl enable-linger "$USER"
 
 Interactive docs are at: <http://localhost:5337/docs>
 
+## Web UI
+
+Open <http://localhost:5337>, or <https://dolfun.github.io/acer-predator-leds/> with the server running.
+
 ## Protocols
 
 All bytes are in hex.

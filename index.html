@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predator LEDs</title>
+<style>
+:root{color-scheme:dark;--bg:#121212;--paper:#1e1e1e;--line:#ffffff1f;--ink:#fff;--dim:#ffffffb3;--main:#90caf9;--key:#2c2c2c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{background:#272727;box-shadow:0 2px 6px #0008}
+.bar,nav,main{max-width:1080px;margin:auto;padding-inline:16px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px}
+h1{margin:0;font-size:20px;font-weight:500}
+.server{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:20px;background:none;color:var(--dim);font-size:14px;cursor:pointer}
+.server::before{content:"";width:8px;height:8px;border-radius:50%;background:#888}
+.server.ok::before{background:#66bb6a}.server.bad::before{background:#ef5350}
+nav{display:flex;overflow-x:auto}
+nav button{flex:none;min-height:48px;padding:0 16px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dim);font-size:15px;font-weight:500;cursor:pointer}
+nav [aria-selected=true]{color:var(--main);border-color:var(--main)}
+
+main{padding-block:24px 40px;display:grid;gap:20px}
+.board{position:relative;padding:14px;border-radius:12px;background:#0a0a0a;touch-action:none;user-select:none}
+.keys{position:relative;container-type:inline-size;aspect-ratio:1179/381}
+.led{border:0;padding:0;border-radius:6px;background:var(--c,var(--key));color:var(--t,#fff);overflow:hidden}
+.keys .led{position:absolute;border-radius:.5cqw;font-size:1.05cqw;line-height:1.1}
+.paint .led{cursor:pointer}
+svg{display:block;width:100%;max-height:240px}
+svg .led{fill:var(--c,var(--key));stroke:none;background:none}
+svg .lit{filter:drop-shadow(0 0 7px var(--c))}
+svg.cover .lit{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) 45%,transparent))}
+svg.rainbow .led path{fill:var(--rainbow)}
+svg .hit{fill:transparent;stroke:none}
+
+
+.card{padding:20px;border-radius:12px;background:var(--paper);display:grid;gap:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button,.plain{min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:20px;background:none;font-size:14px;cursor:pointer}
+.chips button:hover,.plain:hover{background:#ffffff14}
+.chips [aria-pressed=true]{background:var(--main);border-color:var(--main);color:#0b2239;font-weight:500}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px 32px}
+.field{display:grid;gap:6px;align-content:start}
+.field>span{display:flex;justify-content:space-between;font-size:14px;color:var(--dim)}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--main)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.swatch{width:32px;height:32px;padding:0;border:2px solid #ffffff33;border-radius:50%;background:var(--c);cursor:pointer}
+input[type=color]{width:56px;height:40px;padding:3px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+select,input[type=number],input[type=text]{height:44px;padding:0 12px;border:1px solid #ffffff3b;border-radius:6px;background:#2a2a2a;width:100%}
+.switch{display:flex;align-items:center;gap:10px;font-size:15px;min-height:40px;cursor:pointer}
+.switch input{appearance:none;width:40px;height:22px;margin:0;border-radius:11px;background:#666;position:relative;cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;inset:3px auto 3px 3px;width:16px;border-radius:50%;background:#fff;transition:translate .15s}
+.switch input:checked{background:var(--main)}.switch input:checked::after{translate:18px;background:#0b2239}
+#toast{position:fixed;inset:auto 16px 24px;margin:auto;width:fit-content;max-width:560px;padding:12px 18px;border-radius:8px;background:#5c2323;box-shadow:0 4px 16px #000a;font-size:14px}
+dialog{width:min(92vw,380px);padding:24px;border:0;border-radius:12px;background:#2b2b2b;color:inherit}
+dialog::backdrop{background:#000a}
+dialog form{display:grid;gap:16px}dialog h2{margin:0;font-size:19px;font-weight:500}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar"><h1>Predator LEDs</h1><button class="server" id="server"></button></div>
+  <nav role="tablist" id="tabs"></nav>
+</header>
+<main>
+  <section class="board" id="board" aria-label="LEDs"></section>
+  <section class="card"><div class="chips" id="effects"></div><div class="grid" id="controls"></div></section>
+  <section class="card" id="extra"><div class="grid"><label class="field"><span>Turn off after (seconds, 0 for never)</span><input type="number" id="timeout" min="0" value="0"></label></div></section>
+</main>
+<div id="toast" role="alert" hidden></div>
+<dialog id="dialog"><form method="dialog"><h2>Server address</h2><input type="text" id="address" aria-label="Server address"><button class="plain">Save</button></form></dialog>
+<script>
+{
+const KEYS = `
+0,9,62,60,1,Ctrl
+67,9,59,60,1,Fn
+132,9,59,60,1,Win
+196,9,59,60,1,Alt
+261,0,317,69,1,Space
+583,9,59,60,1,AltGr
+648,9,59,60,1,Menu
+712,9,103,60,1,Copilot
+820,0,59,60,1,Left
+885,0,59,60,1,Down
+949,0,59,60,1,Right
+1014,9,51,60,1,Num0
+1071,9,51,60,1,Num.
+1128,9,51,126,1,NumEnter
+0,75,126,60,2,LShift
+132,75,59,60,2,Z
+196,75,59,60,2,X
+261,75,59,60,2,C
+325,75,59,60,2,V
+390,75,59,60,2,B
+454,75,59,60,2,N
+519,75,59,60,2,M
+583,75,59,60,2,<
+648,75,59,60,2,>
+712,75,59,60,2,?
+777,75,102,60,2,RShift
+885,66,59,60,2,Up
+957,75,51,60,2,Num1
+1014,75,51,60,2,Num2
+1071,75,51,60,2,Num3
+0,141,96,60,3,CapsLock
+101,140,59,60,3,A
+166,140,59,60,3,S
+231,140,59,60,3,D
+295,141,59,60,3,F
+360,141,59,60,3,G
+424,141,59,60,3,H
+489,141,59,60,3,J
+553,141,59,60,3,K
+618,141,59,60,3,L
+682,141,59,60,3,:
+747,141,59,60,3,""""
+811,141,133,60,3,Enter
+957,141,51,60,3,Num4
+1014,141,51,60,3,Num5
+1071,141,51,60,3,Num6
+1128,141,51,60,3,Num+
+0,207,81,60,4,Tab
+87,207,58,60,4,Q
+151,207,58,60,4,W
+216,207,59,60,4,E
+280,207,59,60,4,R
+345,207,59,60,4,T
+409,207,59,60,4,Y
+474,207,59,60,4,U
+538,207,59,60,4,I
+603,207,59,60,4,O
+667,207,59,60,4,P
+732,207,59,60,4,{
+796,207,59,60,4,}
+861,207,83,60,4,|
+957,207,51,60,4,Num7
+1014,207,51,60,4,Num8
+1071,207,51,60,4,Num9
+1128,207,51,60,4,Num-
+0,273,54,60,5,~
+60,273,59,60,5,1
+124,273,59,60,5,2
+189,273,59,60,5,3
+253,273,59,60,5,4
+318,273,59,60,5,5
+382,273,59,60,5,6
+447,273,59,60,5,7
+511,273,59,60,5,8
+576,273,59,60,5,9
+640,273,59,60,5,0
+705,273,59,60,5,-
+769,273,59,60,5,+
+834,273,110,60,5,Backspace
+957,273,51,60,5,Logo
+1014,273,51,60,5,NumLk
+1071,273,51,60,5,Num/
+1128,273,51,60,5,Num*
+0,339,57,42,6,Esc
+69,339,51,42,6,F1
+126,339,51,42,6,F2
+183,339,51,42,6,F3
+240,339,51,42,6,F4
+303,339,51,42,6,F5
+360,339,51,42,6,F6
+417,339,51,42,6,F7
+474,339,51,42,6,F8
+537,339,51,42,6,F9
+594,339,51,42,6,F10
+651,339,51,42,6,F11
+708,339,51,42,6,F12
+774,339,53,42,6,PrtSc
+832,339,53,42,6,Ins
+891,339,53,42,6,Del
+957,339,51,42,6,Prev
+1014,339,51,42,6,Play/Pause
+1071,339,51,42,6,Next
+1128,339,51,42,6,Power
+`.trim().split("\n").map(line => {
+  const [x, y, w, h, , ...rest] = line.split(",");
+  return {x: +x, y: +y, w: +w, h: +h, name: rest.join(",").replace(/^"(.*)"$/, "$1").replace(/""/g, '"')};
+});
+const COLOR = ["color", "speed"], PLAIN = ["speed"];
+const LEDS = {
+  "keyboard": {title: "Keyboard", any: "auto", anyLabel: "Change colors automatically", effects: {
+    "static": ["only-color"], "per-key": ["paint"], "breathing": COLOR, "wave": ["speed", "direction"], "snake": COLOR, "ripple": COLOR, "neon": PLAIN,
+    "rain-drop": COLOR, "lightning": COLOR, "fireball": COLOR, "snow": COLOR, "heartbeat": COLOR, "dazzling": PLAIN, "matrix": COLOR},
+    directions: {wave: ["right", "left", "up", "down", "clockwise", "counter-clockwise"]}},
+  "infinity-mirror": {title: "Infinity mirror", zones: 7, effects: {
+    "static": ["paint"], "breathing": PLAIN, "wave": ["speed", "direction"], "neon": PLAIN, "snake": PLAIN, "lightning": PLAIN, "stack": PLAIN, "motion-point": PLAIN, "zoom": PLAIN},
+    directions: {wave: ["right", "left"]}},
+  "cover-logo": {title: "Cover logo", zones: 3, any: "rainbow", anyLabel: "Rainbow", effects: {
+    "static": ["paint", "any"], "breathing": COLOR, "wave": ["speed", "direction"], "snake": [...COLOR, "direction"], "neon": PLAIN},
+    directions: {wave: ["up-left", "up-right", "right", "down"], snake: ["right", "down"]}},
+  "base-logo": {title: "Base logo", zones: 1, effects: {"static": ["only-color"], "breathing": COLOR, "neon": PLAIN}, directions: {}},
+};
+const SHORT = {"Play/Pause": "Play", "NumEnter": "Enter"};
+const SWATCHES = ["#ff0000", "#ff6000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ffffff"];
+const $ = id => document.getElementById(id);
+const label = text => (text[0].toUpperCase() + text.slice(1)).replace("-", " ");
+
+const TABS = Object.keys(LEDS);
+const state = Object.fromEntries(TABS.map(id => [id, {
+  effect: "static", color: "#ffffff", any: false, brightness: 100, speed: 3, direction: {},
+  keys: Object.fromEntries(KEYS.map(key => [key.name, "#ffffff"])), zones: Array(LEDS[id].zones ?? 0).fill("#ffffff"),
+}]));
+let tab = TABS[0];
+
+const led = () => LEDS[tab], now = () => state[tab];
+const has = (name, id = tab) => LEDS[id].effects[state[id].effect].includes(name);
+
+function payload(id) {
+  const s = state[id], any = LEDS[id].any, out = {effect: s.effect};
+  if (has("paint", id)) {
+    if (id === "keyboard") out.keys = s.keys;
+    else out.colors = has("any", id) && s.any ? any : s.zones;
+  }
+  if (has("only-color", id)) out.color = s.color;
+  if (has("color", id)) out.color = any && s.any ? any : s.color;
+  out.brightness = s.brightness;
+  if (has("speed", id)) out.speed = s.speed;
+  if (has("direction", id)) out.direction = s.direction[s.effect] ?? LEDS[id].directions[s.effect][0];
+  return out;
+}
+
+function load(id, saved) {
+  const s = state[id], any = LEDS[id].any, {effect, color, colors, keys, brightness, speed, direction} = saved;
+  Object.assign(s, {effect, brightness, any: any !== undefined && (color ?? colors) === any});
+  if (speed) s.speed = speed;
+  if (direction) s.direction[effect] = direction;
+  if (color && !s.any) s.color = color;
+  if (colors && !s.any) s.zones = colors;
+  if (keys) s.keys = keys;
+}
+
+/* ---- Server ---- */
+const LOCAL = "localhost:5337";
+const isServer = location.protocol === "http:";
+let address = isServer ? location.host : LOCAL;
+try { address = localStorage.getItem("address") || address; } catch {}
+
+function status(error) {
+  $("server").className = "server " + (error ? "bad" : "ok");
+  $("toast").hidden = !error;
+  $("toast").textContent = error ?? "";
+}
+async function request(path, body) {
+  try {
+    const options = body && {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+    const response = await fetch(`http://${address}/leds${path}`, options);
+    const result = await response.json();
+    if (!response.ok) throw Error(typeof result.detail === "string" ? result.detail : result.detail.map(item => item.msg).join(", "));
+    status();
+    return result;
+  } catch (error) {
+    status(error instanceof TypeError ? `Can't reach the server at ${address}` : error.message);
+  }
+}
+
+// Waits for a short pause, and keeps only the latest change while one is on its way
+const DELAY = 200, timers = {}, busy = {}, waiting = {};
+function send(path = "/" + tab, body = () => payload(path.slice(1))) {
+  clearTimeout(timers[path]);
+  timers[path] = setTimeout(async () => {
+    if (busy[path]) { waiting[path] = true; return; }
+    busy[path] = true;
+    do { waiting[path] = false; await request(path, body()); } while (waiting[path]);
+    busy[path] = false;
+  }, DELAY);
+}
+
+async function connect() {
+  $("server").textContent = address;
+  const saved = await request("");
+  if (!saved) return;
+  for (const id of TABS) if (saved[id]) load(id, saved[id]);
+  $("timeout").value = saved["keyboard-timeout"];
+  draw();
+}
+
+/* ---- LEDs ---- */
+const light = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .3 + g * .59 + b * .11 > 140; };
+function shade(el, color) {
+  const on = color && color !== "#000000";
+  el.style.setProperty("--c", on ? color : "var(--key)");
+  el.classList.toggle("lit", !!on);
+  el.style.setProperty("--t", on && light(color) ? "#000" : "#fff");
+}
+const anyColor = () => now().any && led().any !== undefined && (has("any") || has("color"));
+function colorOf(name) {
+  const s = now();
+  if (anyColor()) return null;
+  if (has("paint")) return tab === "keyboard" ? s.keys[name] : s.zones[name];
+  return has("color") || has("only-color") ? s.color : null;
+}
+function repaint() {
+  $("board").querySelectorAll(".led").forEach(el => shade(el, colorOf(el.dataset.led)));
+  $("board").querySelector("svg")?.classList.toggle("rainbow", anyColor() && led().any === "rainbow");
+}
+const paintable = () => has("paint") && !(has("any") && now().any);
+
+// Coordinates follow the front view of the rear light bar.
+function mirror() {
+  const width = 1015 / 7;
+  return `<svg viewBox="-15 -38 1045 141" aria-label="Helios infinity mirror">
+    <defs>
+      <g id="rails">
+        <path d="M12 8H348L426 29L414 31L339 12H21L29 35H22Z"/>
+        <path d="M25 44H304L316 41H330L315 46H26Z"/>
+        <path opacity=".55" d="M23 37H34L38 38H23ZM24 40H43L48 41H24Z"/>
+      </g>
+      <g id="lighting">
+        <use href="#rails"/><use href="#rails" transform="translate(1015 0) scale(-1 1)"/>
+        <text x="445 470 495 520 545 570" y="44" font-family="system-ui,sans-serif" font-weight="800" font-size="12"
+          text-anchor="middle">HELIOS</text>
+      </g>
+    </defs>
+    <path fill="#1c1c1c" stroke="#494949" stroke-width="2" d="M1 1H1014L991 64H24Z"/>
+    <path fill="#070707" d="M7 5H1008L997 35H18Z"/>
+    <path fill="#373737" d="M19 51H328L425 29H590L687 51H996L991 65H24Z"/>
+    <path fill="#141414" d="M386 58L410 53H504L507.5 48L511 53H605L629 58Z"/>
+    ${Array.from({length: 7}, (_, i) => `<g class="led" data-led="${i}">
+      <title>Zone ${i + 1}</title>
+      <clipPath id="zone-${i}"><rect x="${i * width}" width="${width}" height="65"/></clipPath>
+      <use href="#lighting" clip-path="url(#zone-${i})" pointer-events="none"/>
+      <rect class="hit" x="${i * width}" y="-20" width="${width}" height="105"/>
+    </g>`).join("")}
+  </svg>`;
+}
+
+const coverStrips = [
+  ["M0 0L10 9V126L0 117Z", "#ff7800","#ffb000","#baff00"],
+  ["M39 69L49 78V201L39 210Z", "#ff9700","#aaff00","#00ed68"],
+  ["M66 30L75 21V147L66 156Z", "#ff3232","#ff5800","#00e990"],
+  ["M84 21L93 30V156L84 147Z", "#ff223d","#ff0084","#00bdff"],
+  ["M110 78L120 69V210L110 201Z", "#ff009d","#7b25ff","#009aff"],
+  ["M149 9L159 0V117L149 126Z", "#ff0074","#ff00da","#a000ff"]
+];
+function cover() {
+  return `<svg class="cover" viewBox="-15 -15 189 240" aria-label="Predator cover logo">
+    <defs>
+      <path id="wing" d="M9 26L18 47L55 83L67 51V155L55 166L48 184V107L22 75V110L32 121V148L9 125Z"/>
+      ${coverStrips.map(([_,top,mid,end], i) => `<linearGradient id="strip-${i}" x2="0" y2="1">
+        <stop stop-color="${top}"/><stop offset=".55" stop-color="${mid}"/>
+        ${i === 2 || i === 3 ? `<stop offset=".71" stop-color="${i === 2 ? '#54ff00' : '#392aff'}"/>` : ""}
+        <stop offset="1" stop-color="${end}"/></linearGradient>`).join("")}
+    </defs>
+    <g fill="#383838"><use href="#wing"/><use href="#wing" transform="translate(159 0) scale(-1 1)"/></g>
+    ${[0,1,2].map(i => `<g class="led" data-led="${i}">
+      <title>Zone ${i + 1}</title>
+      ${[2*i,2*i+1].map(j => `<path d="${coverStrips[j][0]}" style="--rainbow:url(#strip-${j})"/>`).join("")}
+      <rect class="hit" x="${i * 53}" width="53" height="210"/>
+    </g>`).join("")}
+  </svg>`;
+}
+
+const DRAW = {
+  "infinity-mirror": mirror,
+  "cover-logo": cover,
+  "base-logo": () => `<svg viewBox="-24 -24 355 440" style="max-height:160px" aria-label="Predator base logo">
+    <g class="led" data-led="0">
+      <path id="blade" d="M0 0L38 89L105 155L144 48V281L109 316L79 392V206L45 154V209L65 229V286L0 223Z"/>
+      <use href="#blade" transform="translate(307 0) scale(-1 1)"/>
+    </g>
+  </svg>`,
+};
+
+function drawBoard() {
+  if (DRAW[tab]) { $("board").innerHTML = DRAW[tab](); return; }
+  const box = document.createElement("div");
+  box.className = "keys";
+  for (const item of KEYS) {
+    const el = document.createElement("div");
+    el.className = "led"; el.dataset.led = item.name;
+    el.style.display = "grid"; el.style.placeItems = "center";
+    el.textContent = SHORT[item.name] ?? item.name;
+    Object.assign(el.style, {left: item.x / 11.79 + "%", bottom: item.y / 3.81 + "%", width: item.w / 11.79 + "%", height: item.h / 3.81 + "%"});
+    box.append(el);
+  }
+  $("board").replaceChildren(box);
+}
+
+function paint(event) {
+  const el = document.elementFromPoint(event.clientX, event.clientY)?.closest(".led");
+  if (!el || !paintable()) return;
+  const store = tab === "keyboard" ? now().keys : now().zones;
+  if (store[el.dataset.led] === now().color) return;
+  store[el.dataset.led] = now().color;
+  shade(el, now().color); send();
+}
+$("board").onpointerdown = event => { event.preventDefault(); paint(event); };
+$("board").onpointermove = event => { if (event.buttons) paint(event); };
+
+function fill(color) {
+  if (tab === "keyboard") now().keys = color ? Object.fromEntries(KEYS.map(key => [key.name, color])) : {};
+  else now().zones = Array(led().zones).fill(color ?? "#000000");
+  repaint(); send();
+}
+
+function make(tag, props = {}, ...children) { const el = Object.assign(document.createElement(tag), props); el.append(...children); return el; }
+function slider(title, name, min, max, unit = "") {
+  const value = make("b", {textContent: now()[name] + unit});
+  const input = make("input", {type: "range", id: name, min, max, value: now()[name]});
+  input.oninput = () => { now()[name] = +input.value; value.textContent = input.value + unit; send(); };
+  return make("label", {className: "field"}, make("span", {}, title, value), input);
+}
+function colorField() {
+  const picker = make("input", {type: "color", id: "color", value: now().color, ariaLabel: "Color"});
+  const set = color => { now().color = picker.value = color; repaint(); if (!has("paint")) send(); };
+  picker.oninput = () => set(picker.value);
+  const row = make("div", {className: "row"}, picker, ...SWATCHES.map(color => {
+    const el = make("button", {className: "swatch", ariaLabel: color, onclick: () => set(color)}); el.style.setProperty("--c", color); return el;
+  }));
+  const field = make("div", {className: "field"}, make("span", {}, has("paint") ? "Paint color" : "Color"), row);
+  if (has("paint")) field.append(make("div", {className: "row"}, make("button", {className: "plain", textContent: "Fill all", onclick: () => fill(now().color)}), make("button", {className: "plain", textContent: "Clear", onclick: () => fill(null)})));
+  return field;
+}
+function drawControls() {
+  const s = now(), out = [];
+  const canAny = led().any && (has("color") || has("any"));
+  if (canAny) {
+    const box = make("input", {type: "checkbox", id: "any", checked: s.any});
+    box.onchange = () => { s.any = box.checked; draw(); send(); };
+    out.push(make("label", {className: "switch"}, box, led().anyLabel));
+  }
+  if ((has("color") || has("only-color") || has("paint")) && !(canAny && s.any)) out.unshift(colorField());
+  out.push(slider("Brightness", "brightness", 0, 100, "%"));
+  if (has("speed")) out.push(slider("Speed", "speed", 1, 5));
+  if (has("direction")) {
+    const select = make("select", {id: "direction"}, ...led().directions[s.effect].map(name => make("option", {value: name, textContent: label(name)})));
+    select.value = s.direction[s.effect] ?? led().directions[s.effect][0];
+    select.onchange = () => { s.direction[s.effect] = select.value; send(); };
+    out.push(make("label", {className: "field"}, make("span", {}, "Direction"), select));
+  }
+  $("controls").replaceChildren(...out);
+}
+function draw() {
+  $("tabs").replaceChildren(...Object.entries(LEDS).map(([id, item]) => { const el = make("button", {textContent: item.title, role: "tab", ariaSelected: id === tab, onclick: () => { tab = id; drawBoard(); draw(); }}); return el; }));
+  $("effects").replaceChildren(...Object.keys(led().effects).map(name => make("button", {textContent: label(name), ariaPressed: name === now().effect, onclick: () => { now().effect = name; draw(); send(); }})));
+  $("board").classList.toggle("paint", paintable());
+  $("extra").hidden = tab !== "keyboard";
+  repaint(); drawControls();
+}
+$("server").onclick = () => { $("address").value = address; $("dialog").showModal(); };
+$("dialog").onclose = () => {
+  address = $("address").value.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "") || (isServer ? location.host : LOCAL);
+  try { localStorage.setItem("address", address); } catch {}
+  connect();
+};
+$("timeout").oninput = () => {
+  const seconds = Number($("timeout").value);
+  if ($("timeout").value && Number.isInteger(seconds) && seconds >= 0) send("/keyboard/timeout", () => ({seconds}));
+};
+drawBoard();
+draw();
+connect();
+}
+</script>
+</body>
+</html>

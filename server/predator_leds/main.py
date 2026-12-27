@@ -1,9 +1,11 @@
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from predator_leds import idle, state
@@ -11,6 +13,8 @@ from predator_leds.base_logo import BaseLogo
 from predator_leds.cover_logo import CoverLogo
 from predator_leds.infinity_mirror import InfinityMirror
 from predator_leds.keyboard import Keyboard
+
+WEB_UI = Path(__file__).parents[2] / "index.html"
 
 
 @asynccontextmanager
@@ -21,11 +25,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(title="Predator LEDs", lifespan=lifespan)
+app.add_middleware(
+  CORSMiddleware,
+  allow_origins=["https://dolfun.github.io"],
+  allow_methods=["GET", "PUT"],
+  allow_headers=["Content-Type"],
+)
 
 
 @app.exception_handler(OSError)
 def device_error(request: Request, error: OSError) -> JSONResponse:
   return JSONResponse({"detail": f"Could not reach the LED: {error}"}, status_code=503)
+
+
+@app.get("/", include_in_schema=False)
+def web_ui() -> FileResponse:
+  return FileResponse(WEB_UI)
 
 
 @app.get("/leds")
