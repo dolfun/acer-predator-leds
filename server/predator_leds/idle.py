@@ -37,12 +37,29 @@ def turn_off_if_idle() -> None:
       is_off = True
 
 
+def time_asleep() -> float:
+  # Only the first clock keeps counting while the laptop sleeps or hibernates
+  return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def restore_after_sleep() -> None:
+  time.sleep(2)  # the USB LEDs need a moment to come back
+  with state.lock:
+    state.restore()
+    touch()
+
+
 def watch() -> None:
+  asleep = time_asleep()
   while True:
     try:
       with open(ACTIVITY_DEVICE, "rb", buffering=0) as activity:
         while True:
           pressed, _, _ = select.select([activity], [], [], 1)
+          if time_asleep() - asleep > 1:
+            asleep = time_asleep()
+            restore_after_sleep()
+
           if pressed:
             activity.read(1)
             turn_on()
